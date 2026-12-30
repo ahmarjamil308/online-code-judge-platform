@@ -1,0 +1,53 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  lint-test-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lint tools
+        run: pip install flake8
+
+      - name: Lint backend code
+        run: flake8 backend/app --max-line-length=120 --ignore=E501,W503
+
+      - name: Create .env from .env.example
+        run: cp .env.example .env
+
+      - name: Build and start Docker Compose stack
+        run: docker compose up --build -d
+
+      - name: Wait for services to be healthy
+        run: |
+          for i in {1..30}; do
+            if curl -sf http://localhost:8000/health | grep -q '"status":"healthy"'; then
+              echo "Stack is healthy!"
+              break
+            fi
+            echo "Waiting for API health... ($i/30)"
+            sleep 2
+          done
+
+      - name: Seed database
+        run: docker compose exec -T web python -m app.seed
+
+      - name: Run automated tests inside container
+        run: docker compose exec -T web pytest -v
+
+      - name: Tear down stack
+        if: always()
+        run: docker compose down -v
