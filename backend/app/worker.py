@@ -5,6 +5,7 @@ import redis
 from app.database import SessionLocal
 from app.models import Submission, Problem
 from app.judge import run_code_against_test_cases
+from app.ai_judge import evaluate_submission
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 QUEUE_NAME = "submissions_queue"
@@ -51,13 +52,29 @@ def process_submission(submission_id: int):
         sub.total_count = result["total_count"]
         sub.execution_time_ms = result["execution_time_ms"]
 
-        if sub.total_count > 0:
-            sub.score = round((sub.passed_count / sub.total_count) * problem.marks, 2)
+        # Run AI Judge (never sends hidden test inputs/outputs)
+        ai_result, flagged = evaluate_submission(
+            problem_statement=problem.statement_md,
+            constraints=problem.constraints,
+            language=sub.language,
+            student_code=sub.code,
+            verdict=sub.verdict,
+            passed_count=sub.passed_count,
+            total_count=sub.total_count,
+        )
+        sub.ai_assessment = ai_result
+        sub.flagged_for_review = flagged
+
+        # Combine score: 80% test cases + 20% AI judge (if available)
+        tc_score = (sub.passed_count / sub.total_count) * problem.marks if sub.total_count > 0 else 0.0
+        if ai_result and "score" in ai_result:
+            ai_score_scaled = (ai_result["score"] / 100.0) * problem.marks
+            sub.score = round(0.8 * tc_score + 0.2 * ai_score_scaled, 2)
         else:
-            sub.score = 0.0
+            sub.score = round(tc_score, 2)
 
         db.commit()
-        print(f"[Worker] Submission #{submission_id} -> {sub.verdict} ({sub.passed_count}/{sub.total_count})")
+        print(f"[Worker] Submission #{submission_id} -> {sub.verdict} ({sub.passed_count}/{sub.total_count}) | Flagged: {flagged}")
     except Exception as e:
         print(f"[Worker] Error processing submission #{submission_id}: {e}")
         db.rollback()
