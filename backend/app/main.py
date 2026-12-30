@@ -2,8 +2,12 @@ import os
 import redis
 from fastapi import FastAPI
 from sqlalchemy import create_engine, text
+from app.routers import auth, problems
 
 app = FastAPI(title="Online Code Judge Platform", version="0.1.0")
+
+app.include_router(auth.router)
+app.include_router(problems.router)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -16,13 +20,7 @@ def root():
 
 @app.get("/health")
 def health_check():
-    status = {
-        "api": "ok",
-        "database": "unknown",
-        "queue": "unknown",
-    }
-
-    # Check PostgreSQL
+    status = {"api": "ok", "database": "unknown", "queue": "unknown"}
     try:
         engine = create_engine(DATABASE_URL)
         with engine.connect() as conn:
@@ -30,8 +28,6 @@ def health_check():
         status["database"] = "healthy"
     except Exception as e:
         status["database"] = f"error: {str(e)}"
-
-    # Check Redis
     try:
         r = redis.from_url(REDIS_URL, socket_connect_timeout=2)
         r.ping()
@@ -40,7 +36,4 @@ def health_check():
         status["queue"] = f"error: {str(e)}"
 
     is_healthy = status["database"] == "healthy" and status["queue"] == "healthy"
-    return {
-        "status": "healthy" if is_healthy else "degraded",
-        "services": status,
-    }
+    return {"status": "healthy" if is_healthy else "degraded", "services": status}
