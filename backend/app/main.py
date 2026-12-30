@@ -3,11 +3,13 @@ import redis
 from fastapi import FastAPI
 from sqlalchemy import create_engine, text
 from app.routers import auth, problems
+from app.routers import auth, problems, submissions
 
 app = FastAPI(title="Online Code Judge Platform", version="0.1.0")
 
 app.include_router(auth.router)
 app.include_router(problems.router)
+app.include_router(submissions.router)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
